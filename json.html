@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>JSON Tree Visualizer — HTML/CSS/JS</title>
+  <style>
+    :root{
+      --bg:#0f172a; --panel:#0b1220; --muted:#94a3b8; --card:#071126;
+      --object: linear-gradient(90deg,#6366f1,#7c3aed);
+      --array: linear-gradient(90deg,#34d399,#059669);
+      --primitive: linear-gradient(90deg,#fbbf24,#fb923c);
+      --highlight: #ef4444;
+    }
+    *{box-sizing:border-box;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{margin:0;background:linear-gradient(180deg,#00111a, #041025);color:#e6eef8;height:100vh;display:flex;flex-direction:column}
+    header{padding:14px 18px;background:rgba(255,255,255,0.03);border-bottom:1px solid rgba(255,255,255,0.03);}
+    h1{margin:0;font-size:16px}
+    .app{display:flex;flex:1;gap:12px;padding:12px}
+    .sidebar{width:380px;background:var(--panel);border-radius:8px;padding:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6);display:flex;flex-direction:column}
+    label{font-size:13px;color:var(--muted)}
+    textarea{width:100%;min-height:260px;background:#04112a;border:1px solid rgba(255,255,255,0.04);color:#dfeefe;padding:10px;border-radius:6px;font-family:monospace;font-size:12px}
+    .row{display:flex;gap:8px;margin-top:10px}
+    button{padding:8px 10px;border-radius:6px;border:0;cursor:pointer;font-weight:600}
+    .btn-primary{background:#0ea5a4;color:#001219}
+    .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted)}
+    .controls{display:flex;gap:8px;align-items:center;margin-top:10px}
+    .legend{margin-top:12px;font-size:13px;color:var(--muted)}
+
+    /* canvas area */
+    .canvas-wrap{flex:1;background:linear-gradient(180deg, #021023, #001018);border-radius:8px;padding:8px;position:relative;overflow:hidden}
+    .toolbar{position:absolute;right:14px;top:14px;display:flex;flex-direction:column;gap:8px;z-index:6}
+    .toolbar button{width:40px;height:36px;background:rgba(255,255,255,0.03);color:#e6eef8;border-radius:6px}
+
+    /* svg nodes */
+    .node-rect{stroke:rgba(255,255,255,0.06);stroke-width:1;filter:drop-shadow(0 6px 12px rgba(2,6,23,0.6))}
+    .node-label{font-size:12px;fill:white;pointer-events:none}
+    .node-value{font-size:11px;fill:rgba(255,255,255,0.9);pointer-events:none}
+
+    .tooltip{position:fixed;background:#0b1220;border:1px solid rgba(255,255,255,0.04);padding:8px;border-radius:6px;font-size:12px;color:var(--muted);pointer-events:none;transform:translate(-50%,-120%);}
+
+    .status{margin-top:8px;font-size:13px;color:var(--muted)}
+
+    .searchbar{display:flex;gap:8px;margin-top:8px}
+    input[type=text]{flex:1;padding:8px;border-radius:6px;border:1px solid rgba(255,255,255,0.04);background:#021428;color:#dff1ff}
+
+    /* small screens */
+    @media (max-width:900px){.app{flex-direction:column}.sidebar{width:100%;order:2}.canvas-wrap{order:1;height:60vh}}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>JSON Tree Visualizer — plain HTML / CSS / JavaScript</h1>
+    <small style="color:var(--muted)">Paste JSON, generate a hierarchical tree, search by JSON path (e.g. $.user.address.city or items[0].name)</small>
+  </header>
+
+  <div class="app">
+    <aside class="sidebar">
+      <label>JSON Input</label>
+      <textarea id="jsonInput" placeholder="Paste JSON here...">{
+  "user": {
+    "id": 123,
+    "name": "Alice",
+    "active": true,
+    "address": {
+      "street": "123 Main St",
+      "city": "Metropolis",
+      "coordinates": [40.7128, -74.006]
+    },
+    "roles": ["admin", "editor"]
+  },
+  "items": [
+    { "id": "a1", "name": "Item A", "price": 9.99 },
+    { "id": "b2", "name": "Item B", "price": 19.95 }
+  ],
+  "meta": null
+}</textarea>
+
+      <div class="row">
+        <button id="btnGenerate" class="btn-primary">Generate Tree</button>
+        <button id="btnSample" class="btn-ghost">Load Sample</button>
+        <button id="btnClear" class="btn-ghost">Clear</button>
+      </div>
+
+      <div class="searchbar">
+        <input id="searchInput" type="text" placeholder="$.user.address.city or items[0].name"/>
+        <button id="btnSearch" class="btn-primary">Search</button>
+      </div>
+
+      <div class="row">
+        <button id="zoomIn" class="btn-ghost">＋</button>
+        <button id="zoomOut" class="btn-ghost">－</button>
+        <button id="fitView" class="btn-ghost">Fit</button>
+      </div>
+
+      <div class="legend">
+        <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><div style="width:16px;height:12px;border-radius:3px;background:var(--object)"></div>Object</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><div style="width:16px;height:12px;border-radius:3px;background:var(--array)"></div>Array</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><div style="width:16px;height:12px;border-radius:3px;background:var(--primitive)"></div>Primitive</div>
+      </div>
+
+      <div class="status" id="status">No tree generated</div>
+    </aside>
+
+    <main class="canvas-wrap" id="canvasWrap">
+      <div class="toolbar">
+        <button id="btnReset">⤺</button>
+      </div>
+
+      <!-- SVG canvas -->
+      <svg id="svg" width="100%" height="100%" style="touch-action:none">
+        <defs>
+          <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+            <path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/>
+          </marker>
+        </defs>
+        <g id="viewport">
+          <!-- edges and nodes will be inserted here -->
+        </g>
+      </svg>
+
+      <div class="tooltip" id="tooltip" style="display:none"></div>
+    </main>
+  </div>
+
+  <script>
+    // Helper utilities
+    const $ = (s) => document.querySelector(s);
+    const svg = $('#svg');
+    const viewport = $('#viewport');
+    const tooltip = $('#tooltip');
+    const status = $('#status');
+
+    let tree = { nodes: [], edges: [] };
+    let transform = { x: 0, y: 0, k: 1 };
+    let dragging = false, last = null;
+    let highlightedNodeId = null;
+
+    // Pan & zoom handling (transform on #viewport)
+    function applyTransform() {
+      viewport.setAttribute('transform', `translate(${transform.x},${transform.y}) scale(${transform.k})`);
+    }
+
+    svg.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const { offsetX, offsetY, deltaY } = e;
+      const scaleFactor = Math.exp(-deltaY * 0.001);
+      // zoom to mouse position
+      const pt = screenToWorld(offsetX, offsetY);
+      transform.k *= scaleFactor;
+      // adjust translate so that pt remains under cursor
+      transform.x = offsetX - (pt.x * transform.k);
+      transform.y = offsetY - (pt.y * transform.k);
+      applyTransform();
+    });
+
+    svg.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      dragging = true; last = { x: e.clientX, y: e.clientY };
+      svg.setPointerCapture(e.pointerId);
+    });
+    svg.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - last.x; const dy = e.clientY - last.y;
+      transform.x += dx; transform.y += dy; last = { x: e.clientX, y: e.clientY };
+      applyTransform();
+    });
+    svg.addEventListener('pointerup', (e) => { dragging = false; last = null; });
+    svg.addEventListener('pointerleave', (e) => { dragging = false; last = null; });
+
+    function screenToWorld(sx, sy) {
+      return { x: (sx - transform.x) / transform.k, y: (sy - transform.y) / transform.k };
+    }
+
+    // Layout constants
+    const NODE_W = 220, NODE_H = 56, H_SPACING = 40, V_SPACING = 36;
+
+    // Build tree nodes and edges from parsed JSON
+    function buildTree(obj) {
+      const nodes = [];
+      const edges = [];
+      const depthY = {};
+
+      function getY(depth) {
+        if (!depthY[depth]) depthY[depth] = 0;
+        const y = depthY[depth];
+        depthY[depth] += NODE_H + V_SPACING;
+        return y;
+      }
+
+      function traverse(value, path, label, depth, parentId) {
+        const id = path; // unique
+        const x = depth * (NODE_W + H_SPACING);
+        const y = getY(depth);
+        let type = 'primitive';
+        if (value !== null && typeof value === 'object') type = Array.isArray(value) ? 'array' : 'object';
+
+        nodes.push({ id, label, path, type, value: type==='primitive'? value : undefined, x, y, w: NODE_W, h: NODE_H });
+        if (parentId) edges.push({ source: parentId, target: id });
+
+        if (type === 'object') {
+          Object.keys(value).forEach(k => traverse(value[k], path + '.' + k, k, depth+1, id));
+        } else if (type === 'array') {
+          value.forEach((it, i) => traverse(it, path + '['+i+']', '['+i+']', depth+1, id));
+        }
+      }
+
+      traverse(obj, '$', '$', 0, null);
+      return { nodes, edges };
+    }
+
+    function clearViewport() { while (viewport.firstChild) viewport.removeChild(viewport.firstChild); }
+
+    function render() {
+      clearViewport();
+      // draw edges first
+      tree.edges.forEach(e => {
+        const s = tree.nodes.find(n=>n.id===e.source);
+        const t = tree.nodes.find(n=>n.id===e.target);
+        if (!s || !t) return;
+        const sx = s.x + s.w; const sy = s.y + s.h/2;
+        const tx = t.x; const ty = t.y + t.h/2;
+        // draw a smooth cubic
+        const dx = (tx - sx) * 0.5;
+        const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+        path.setAttribute('d', `M ${sx} ${sy} C ${sx+dx} ${sy} ${tx-dx} ${ty} ${tx} ${ty}`);
+        path.setAttribute('fill','none');
+        path.setAttribute('stroke','rgba(148,163,184,0.14)');
+        path.setAttribute('stroke-width','1.8');
+        viewport.appendChild(path);
+      });
+
+      // draw nodes
+      tree.nodes.forEach(n => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+        g.setAttribute('transform', `translate(${n.x},${n.y})`);
+        g.setAttribute('data-id', n.id);
+
+        // background rect
+        const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+        rect.setAttribute('rx','10'); rect.setAttribute('ry','10');
+        rect.setAttribute('width', n.w); rect.setAttribute('height', n.h);
+        rect.setAttribute('class', 'node-rect');
+        if (n.type==='object') rect.setAttribute('fill','url(#grad-object)');
+        else if (n.type==='array') rect.setAttribute('fill','url(#grad-array)');
+        else rect.setAttribute('fill','url(#grad-primitive)');
+
+        // label
+        const label = document.createElementNS('http://www.w3.org/2000/svg','text');
+        label.setAttribute('x',12); label.setAttribute('y',18); label.setAttribute('class','node-label');
+        label.textContent = n.label;
+
+        // value line if primitive
+        const value = document.createElementNS('http://www.w3.org/2000/svg','text');
+        value.setAttribute('x',12); value.setAttribute('y',36); value.setAttribute('class','node-value');
+        value.textContent = n.type==='primitive'? JSON.stringify(n.value) : (n.type==='array' ? 'Array' : 'Object');
+
+        // highlight border if matched
+        if (n.id === highlightedNodeId) {
+          rect.setAttribute('stroke', 'var(--highlight)');
+          rect.setAttribute('stroke-width','3');
+        }
+
+        g.appendChild(rect);
+        g.appendChild(label);
+        g.appendChild(value);
+
+        // hover
+        g.addEventListener('pointerenter', (ev) => {
+          tooltip.style.display = 'block';
+          tooltip.innerText = `Path: ${n.path}
+${n.type==='primitive' ? 'Value: ' + JSON.stringify(n.value) : n.type}`;
+        });
+        g.addEventListener('pointermove', (ev) => {
+          tooltip.style.left = ev.clientX + 'px'; tooltip.style.top = ev.clientY + 'px';
+        });
+        g.addEventListener('pointerleave', (ev) => { tooltip.style.display = 'none'; });
+
+        // click to center
+        g.addEventListener('click', (ev) => { ev.stopPropagation(); centerOnNode(n); setHighlight(n.id); });
+
+        viewport.appendChild(g);
+      });
+
+      // add gradients defs dynamically (so that fill:url(#...) works)
+      ensureDefs();
+    }
+
+    function ensureDefs(){
+      // remove existing local defs if any
+      const existing = viewport.__defsAdded;
+      if (existing) return;
+      const svgDefs = document.createElementNS('http://www.w3.org/2000/svg','defs');
+      const g1 = document.createElementNS('http://www.w3.org/2000/svg','linearGradient'); g1.setAttribute('id','grad-object'); g1.setAttribute('x1','0%'); g1.setAttribute('x2','100%');
+      g1.innerHTML = ` <stop offset="0%" stop-color="#6366f1"/> <stop offset="100%" stop-color="#7c3aed"/> `;
+      const g2 = document.createElementNS('http://www.w3.org/2000/svg','linearGradient'); g2.setAttribute('id','grad-array'); g2.setAttribute('x1','0%'); g2.setAttribute('x2','100%');
+      g2.innerHTML = `<stop offset="0%" stop-color="#34d399"/> <stop offset="100%" stop-color="#059669"/>`;
+      const g3 = document.createElementNS('http://www.w3.org/2000/svg','linearGradient'); g3.setAttribute('id','grad-primitive'); g3.setAttribute('x1','0%'); g3.setAttribute('x2','100%');
+      g3.innerHTML = `<stop offset="0%" stop-color="#fbbf24"/> <stop offset="100%" stop-color="#fb923c"/>`;
+      svg.insertBefore(svgDefs, viewport);
+      svgDefs.appendChild(g1); svgDefs.appendChild(g2); svgDefs.appendChild(g3);
+      viewport.__defsAdded = true;
+    }
+
+    function setHighlight(id){ highlightedNodeId = id; render(); }
+
+    function centerOnNode(n){
+      const canvasRect = svg.getBoundingClientRect();
+      const cx = canvasRect.width/2, cy = canvasRect.height/2;
+      // node center in world coords
+      const nx = n.x + n.w/2, ny = n.y + n.h/2;
+      // set transform so that world (nx,ny) maps to screen (cx,cy)
+      transform.k = Math.max(0.5, Math.min(1.6, transform.k));
+      transform.x = cx - nx*transform.k; transform.y = cy - ny*transform.k;
+      applyTransform();
+    }
+
+    function fitView(){
+      if (!tree.nodes.length) return;
+      // compute bounds
+      let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+      tree.nodes.forEach(n=>{ minX=Math.min(minX,n.x); minY=Math.min(minY,n.y); maxX=Math.max(maxX,n.x+n.w); maxY=Math.max(maxY,n.y+n.h); });
+      const canvasRect = svg.getBoundingClientRect();
+      const w = maxX-minX, h = maxY-minY;
+      const pad = 40;
+      const scale = Math.min((canvasRect.width-2*pad)/w, (canvasRect.height-2*pad)/h);
+      transform.k = Math.max(0.4, Math.min(1.6, scale));
+      transform.x = (canvasRect.width - (minX+maxX)*transform.k)/2; transform.y = (canvasRect.height - (minY+maxY)*transform.k)/2;
+      applyTransform();
+    }
+
+    // Parse and build tree
+    document.getElementById('btnGenerate').addEventListener('click', ()=>{
+      const text = $('#jsonInput').value.trim();
+      try {
+        const parsed = JSON.parse(text);
+        tree = buildTree(parsed);
+        status.textContent = `Tree generated — ${tree.nodes.length} nodes`;
+        highlightedNodeId = null; render(); fitView();
+      } catch (err) {
+        status.textContent = 'Invalid JSON: ' + err.message; tree={nodes:[],edges:[]}; clearViewport();
+      }
+    });
+
+    document.getElementById('btnSample').addEventListener('click', ()=>{ $('#jsonInput').value = $('#jsonInput').placeholder; });
+    document.getElementById('btnClear').addEventListener('click', ()=>{ $('#jsonInput').value=''; tree={nodes:[],edges:[]}; clearViewport(); status.textContent='Cleared'; });
+
+    // search by JSON path like $.user.address.city or items[0].name
+    document.getElementById('btnSearch').addEventListener('click', ()=>{
+      const q = $('#searchInput').value.trim(); if (!q) return;
+      let normalized = q;
+      if (!normalized.startsWith('$')) {
+        if (normalized.startsWith('.')) normalized = '$'+normalized;
+        else normalized = '$.'+normalized;
+      }
+      // find exact match first
+      const exact = tree.nodes.find(n=>n.id===normalized);
+      if (exact) { setHighlight(exact.id); centerOnNode(exact); status.textContent = 'Match found: '+exact.id; return; }
+      // otherwise try prefix matches (e.g. $.user.address)
+      const prefix = tree.nodes.find(n=>n.id.startsWith(normalized + '.') || n.id.startsWith(normalized + '['));
+      if (prefix) { setHighlight(prefix.id); centerOnNode(prefix); status.textContent='Match found: '+prefix.id; return; }
+      status.textContent = 'No match found';
+      // clear highlights
+      setHighlight(null);
+    });
+
+    // utility: click reset
+    document.getElementById('btnReset').addEventListener('click', ()=>{ transform={x:0,y:0,k:1}; applyTransform(); setHighlight(null); });
+    document.getElementById('zoomIn').addEventListener('click', ()=>{ transform.k = Math.min(2, transform.k*1.25); applyTransform(); });
+    document.getElementById('zoomOut').addEventListener('click', ()=>{ transform.k = Math.max(0.3, transform.k/1.25); applyTransform(); });
+    document.getElementById('fitView').addEventListener('click', ()=>{ fitView(); });
+
+    // initial sample render
+    (()=>{ try { const parsed = JSON.parse($('#jsonInput').value); tree = buildTree(parsed); status.textContent = `Sample loaded — ${tree.nodes.length} nodes`; render(); fitView(); } catch(e){ status.textContent='Sample invalid' } })();
+
+  </script>
+</body>
+</html>
